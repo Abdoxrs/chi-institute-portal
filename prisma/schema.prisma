@@ -1,0 +1,270 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  academicId   String   @unique
+  email        String   @unique
+  passwordHash String
+  role         String   // "STUDENT" | "DOCTOR" | "ADMIN"
+  name         String
+  phone        String?
+  avatarUrl    String?
+  bio          String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  studentProfile      StudentProfile?
+  doctorProfile       DoctorProfile?
+  passwordResetTokens PasswordResetToken[]
+
+  taughtCourses        Course[]                   @relation("DoctorCourses")
+  enrollments          Enrollment[]               @relation("StudentEnrollments")
+  registrationLocks    SemesterRegistrationLock[] @relation("StudentRegistrationLocks")
+  uploadedMaterials    CourseMaterial[]           @relation("MaterialUploader")
+  sheetSubmissions     SheetSubmission[]          @relation("StudentSubmissions")
+  gradedSubmissions    SheetSubmission[]          @relation("DoctorGrader")
+  createdExams         Exam[]                     @relation("ExamCreator")
+  examAttempts         ExamAttempt[]              @relation("StudentExamAttempts")
+  attendanceRecords    AttendanceRecord[]         @relation("StudentAttendance")
+  recordedAttendances  AttendanceRecord[]         @relation("AttendanceRecorder")
+  announcements        CourseAnnouncement[]       @relation("AnnouncementAuthor")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model StudentProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  academicYear    Int      // 1..4
+  currentSemester Int      // 1 | 2
+  department      String   @default("Computer Science")
+  batch           String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model DoctorProfile {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title      String   @default("Assistant Professor")
+  department String   @default("Computer Science")
+  officeRoom String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Course {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  name           String
+  description    String?
+  creditHours    Int      @default(3)
+  academicYear   Int      // 1..4
+  semesterNumber Int      // 1 | 2
+  doctorId       String
+  doctor         User     @relation("DoctorCourses", fields: [doctorId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  enrollments        Enrollment[]
+  materials          CourseMaterial[]
+  sheetSubmissions   SheetSubmission[]
+  exams              Exam[]
+  attendanceRecords  AttendanceRecord[]
+  announcements      CourseAnnouncement[]
+  scheduleSlots      ScheduleSlot[]
+  finalExamSchedules FinalExamSchedule[]
+
+  @@index([academicYear, semesterNumber])
+}
+
+model SemesterRegistrationLock {
+  id                String    @id @default(cuid())
+  studentId         String
+  student           User      @relation("StudentRegistrationLocks", fields: [studentId], references: [id], onDelete: Cascade)
+  academicYear      Int
+  semesterNumber    Int
+  isLocked          Boolean   @default(false)
+  lockedAt          DateTime?
+  unlockedByAdminId String?
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([studentId, academicYear, semesterNumber])
+}
+
+model Enrollment {
+  id             String   @id @default(cuid())
+  studentId      String
+  student        User     @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
+  courseId       String
+  course         Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  academicYear   Int
+  semesterNumber Int
+  status         String   @default("ENROLLED") // "ENROLLED" | "COMPLETED" | "FAILED"
+  sheetScore     Float?
+  midtermScore   Float?
+  finalExamScore Float?
+  totalScore     Float?
+  letterGrade    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([studentId, courseId])
+  @@index([studentId, academicYear, semesterNumber])
+}
+
+model CourseMaterial {
+  id           String   @id @default(cuid())
+  courseId     String
+  course       Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  type         String   // "LECTURE" | "SHEET"
+  title        String
+  fileName     String
+  fileUrl      String
+  fileSize     Int      @default(0)
+  uploadedById String
+  uploadedBy   User     @relation("MaterialUploader", fields: [uploadedById], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  submissions SheetSubmission[]
+}
+
+model SheetSubmission {
+  id          String         @id @default(cuid())
+  materialId  String
+  material    CourseMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  courseId    String
+  course      Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  studentId   String
+  student     User           @relation("StudentSubmissions", fields: [studentId], references: [id], onDelete: Cascade)
+  fileName    String
+  fileUrl     String
+  fileSize    Int            @default(0)
+  notes       String?
+  status      String         @default("SUBMITTED") // "SUBMITTED" | "GRADED"
+  grade       Float?
+  maxGrade    Float          @default(20)
+  feedback    String?
+  submittedAt DateTime       @default(now())
+  gradedAt    DateTime?
+  gradedById  String?
+  gradedBy    User?          @relation("DoctorGrader", fields: [gradedById], references: [id])
+
+  @@unique([materialId, studentId])
+}
+
+model Exam {
+  id                String   @id @default(cuid())
+  courseId          String
+  course            Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdById       String
+  createdBy         User     @relation("ExamCreator", fields: [createdById], references: [id])
+  title             String
+  description       String?
+  durationMinutes   Int
+  totalMarks        Float
+  startAt           DateTime
+  deadlineAt        DateTime
+  countsTowardGrade String   @default("MIDTERM") // "QUIZ" | "MIDTERM" | "FINAL" | "NONE"
+  isPublished       Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  questions ExamQuestion[]
+  attempts  ExamAttempt[]
+}
+
+model ExamQuestion {
+  id                 String @id @default(cuid())
+  examId             String
+  exam               Exam   @relation(fields: [examId], references: [id], onDelete: Cascade)
+  type               String // "MCQ" | "TRUE_FALSE"
+  prompt             String
+  optionsJson        String
+  correctOptionIndex Int
+  marks              Float
+  orderIndex         Int
+}
+
+model ExamAttempt {
+  id          String    @id @default(cuid())
+  examId      String
+  exam        Exam      @relation(fields: [examId], references: [id], onDelete: Cascade)
+  studentId   String
+  student     User      @relation("StudentExamAttempts", fields: [studentId], references: [id], onDelete: Cascade)
+  startedAt   DateTime  @default(now())
+  submittedAt DateTime?
+  status      String    @default("IN_PROGRESS") // "IN_PROGRESS" | "SUBMITTED" | "AUTO_SUBMITTED"
+  score       Float?
+  maxScore    Float
+  answersJson String    @default("{}")
+
+  @@unique([examId, studentId])
+}
+
+model AttendanceRecord {
+  id           String   @id @default(cuid())
+  courseId     String
+  course       Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  studentId    String
+  student      User     @relation("StudentAttendance", fields: [studentId], references: [id], onDelete: Cascade)
+  date         DateTime
+  status       String   // "PRESENT" | "ABSENT" | "EXCUSED"
+  notes        String?
+  recordedById String
+  recordedBy   User     @relation("AttendanceRecorder", fields: [recordedById], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@unique([courseId, studentId, date])
+}
+
+model CourseAnnouncement {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation("AnnouncementAuthor", fields: [authorId], references: [id])
+  title     String
+  content   String
+  createdAt DateTime @default(now())
+}
+
+model ScheduleSlot {
+  id             String @id @default(cuid())
+  courseId       String
+  course         Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  dayOfWeek      String // "Saturday" | "Sunday" | "Monday" | "Tuesday" | "Wednesday" | "Thursday"
+  startTime      String
+  endTime        String
+  sessionType    String // "LECTURE" | "LAB"
+  room           String
+  academicYear   Int
+  semesterNumber Int
+}
+
+model FinalExamSchedule {
+  id       String   @id @default(cuid())
+  courseId String
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  examDate DateTime
+  timeSlot String
+  hall     String
+}
