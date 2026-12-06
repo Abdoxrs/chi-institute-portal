@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 model User {
@@ -205,7 +205,7 @@ model ExamQuestion {
   exam               Exam   @relation(fields: [examId], references: [id], onDelete: Cascade)
   type               String // "MCQ" | "TRUE_FALSE"
   prompt             String
-  optionsJson        String @db.LongText
+  optionsJson        String @db.Text
   correctOptionIndex Int
   marks              Float
   orderIndex         Int
@@ -222,7 +222,7 @@ model ExamAttempt {
   status      String    @default("IN_PROGRESS") // "IN_PROGRESS" | "SUBMITTED" | "AUTO_SUBMITTED"
   score       Float?
   maxScore    Float
-  answersJson String    @db.LongText
+  answersJson String    @db.Text
 
   @@unique([examId, studentId])
 }

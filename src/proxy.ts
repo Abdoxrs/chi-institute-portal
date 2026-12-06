@@ -18,9 +18,6 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/auth") ||
     pathname.startsWith("/api/cron/") ||
-    // Avatars are non-sensitive profile images and must stay reachable by the
-    // Next.js image optimizer, which performs cookie-less internal requests.
-    pathname.startsWith("/uploads/avatars/") ||
     pathname === "/login" ||
     pathname === "/forgot-password" ||
     pathname === "/reset-password" ||

@@ -29,8 +29,10 @@ export default defineConfig({
       ...process.env,
       DATABASE_URL:
         process.env.TEST_DATABASE_URL ??
-        "mysql://root@localhost:3306/chi_institute_portal_test",
+        "postgresql://postgres:postgres@localhost:5432/chi_institute_portal_test?schema=public",
       AUTH_SECRET: "test-suite-signing-key-only-2026-chi-portal",
+      SUPABASE_STORAGE_BUCKET:
+        process.env.TEST_SUPABASE_STORAGE_BUCKET ?? "chi-portal-files-test",
     },
   },
 });

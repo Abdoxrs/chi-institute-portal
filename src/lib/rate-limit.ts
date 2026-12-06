@@ -20,11 +20,17 @@ export async function checkRateLimit(
   for (const identifier of identifiers) {
     const key = createHash("sha256").update(identifier).digest("hex");
     await prisma.$executeRaw`
-      INSERT INTO \`RateLimitBucket\` (\`key\`, \`count\`, \`resetAt\`)
+      INSERT INTO "RateLimitBucket" ("key", "count", "resetAt")
       VALUES (${key}, 1, ${resetAt})
-      ON DUPLICATE KEY UPDATE
-        \`count\` = IF(\`resetAt\` <= ${now}, 1, \`count\` + 1),
-        \`resetAt\` = IF(\`resetAt\` <= ${now}, ${resetAt}, \`resetAt\`)
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = CASE
+          WHEN "RateLimitBucket"."resetAt" <= ${now} THEN 1
+          ELSE "RateLimitBucket"."count" + 1
+        END,
+        "resetAt" = CASE
+          WHEN "RateLimitBucket"."resetAt" <= ${now} THEN ${resetAt}
+          ELSE "RateLimitBucket"."resetAt"
+        END
     `;
 
     const bucket = await prisma.rateLimitBucket.findUnique({ where: { key } });

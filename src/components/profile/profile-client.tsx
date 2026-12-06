@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Camera, KeyRound, Mail, Phone, Save, Shield, User as UserIcon } from "lucide-react";
 import { toast } from "sonner";
+import { getUploadDownloadUrl } from "@/lib/upload-url";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -152,7 +153,7 @@ export function ProfileClient({ user }: ProfileClientProps) {
               <div className="relative">
                 {avatarUrl ? (
                   <Image
-                    src={avatarUrl}
+                    src={getUploadDownloadUrl(avatarUrl)}
                     alt={name}
                     width={96}
                     height={96}

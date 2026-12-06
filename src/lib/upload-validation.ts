@@ -79,11 +79,3 @@ export function getUploadValidationError(
   }
   return null;
 }
-
-export function isPathWithinDirectory(directory: string, target: string): boolean {
-  const relativePath = path.relative(directory, target);
-  return relativePath !== "" &&
-    relativePath !== ".." &&
-    !relativePath.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(relativePath);
-}

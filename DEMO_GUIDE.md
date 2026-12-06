@@ -1,17 +1,18 @@
 # University Evaluation Demo (5 minutes)
 
-Start with the configured MySQL database and demo records (`npx prisma db push`
-then `npx prisma db seed`) and the app at `http://localhost:3000`. Use the local
-PDFs in `public/uploads/` when a file picker is needed. All demo accounts use
-`Chi@2026`. The flow is **Doctor → Student → Doctor → Admin** so the submitted
-sheet can be graded during the same presentation.
+Start with the configured Supabase PostgreSQL database and demo records
+(`npx prisma db push` then `npx prisma db seed`) and the app at
+`http://localhost:3000`. Use `public/uploads/demo-sample.pdf` when a file
+picker is needed; uploaded files are stored in the private Supabase bucket.
+All demo accounts use `Chi@2026`. The flow is **Doctor → Student → Doctor →
+Admin** so the submitted sheet can be graded during the same presentation.
 
 ## 0:00–1:15 — Doctor: prepare teaching content
 
 1. Sign in at `/login` as `DOC-101` (or `hazem.mokhtar@chi.edu.eg`).
 2. Select **Courses & Materials** in the sidebar.
 3. Select **CS333**, choose **SHEET**, enter `Committee demo sheet`, and upload
-   `public/uploads/sheets/Web_Sheet_1.pdf`.
+   `public/uploads/demo-sample.pdf`.
 4. Open **Online Exams** → **Create Online Exam**. Select **CS333**, title it
    `Committee timed exam`, leave the default duration, add one multiple-choice
    question with its answer marked correct, then select **Publish Exam**.
@@ -24,7 +25,7 @@ sheet can be graded during the same presentation.
    available and that CS333/CS381 are already selected. Select **Confirm &
    Lock Registration**, then **Confirm & Lock Permanently**.
 3. Open **Lectures & Sheets**. Find `Committee demo sheet` and submit
-   `public/uploads/sheets/Web_Sheet_1.pdf` as the solution.
+   `public/uploads/demo-sample.pdf` as the solution.
 4. Open **Online Exams** → **Start Online Exam** → **Start Exam Now**. Answer
    the question and choose **Submit & Auto-Grade Exam** to show the timer and
    instant score.
@@ -48,5 +49,5 @@ sheet can be graded during the same presentation.
 
 The demo exam, sheet, submission, and lock changes are database records. Restore
 the clean starting state after evaluation with the reset-and-seed commands in
-the README. Uploaded files added during the demo can be deleted individually
-from their corresponding folder under `public/uploads/` if no longer needed.
+the README. Uploaded files added during the demo can be deleted from the
+`chi-portal-files` Supabase Storage bucket if no longer needed.

@@ -1,58 +1,9 @@
 import bcrypt from "bcryptjs";
-import fs from "fs";
-import path from "path";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { prisma } from "../src/lib/prisma";
 import { calculateGradeInfo } from "../src/lib/gpa";
-
-function createSamplePdfBuffer(title: string, subtitle: string, bodyLine: string): Buffer {
-  const safe = (s: string) => s.replace(/[()\\]/g, "");
-  const streamContent = `BT
-/F1 18 Tf
-50 740 Td
-(${safe(title)}) Tj
-/F1 12 Tf
-0 -28 Td
-(${safe(subtitle)}) Tj
-0 -28 Td
-(${safe(bodyLine)}) Tj
-0 -24 Td
-(CHI Institute - Computer Science Department (Academic Year 2026/2027)) Tj
-ET`;
-
-  const objects = [
-    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
-    `4 0 obj\n<< /Length ${Buffer.byteLength(streamContent, "utf8")} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
-    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-  ];
-
-  let pdf = "%PDF-1.4\n";
-  const offsets: number[] = [0];
-  for (const obj of objects) {
-    offsets.push(Buffer.byteLength(pdf, "utf8"));
-    pdf += obj;
-  }
-  const xrefStart = Buffer.byteLength(pdf, "utf8");
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objects.length; i++) {
-    pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
-  return Buffer.from(pdf, "utf8");
-}
-
-function ensureUploadDirs() {
-  const dirs = [
-    path.join(process.cwd(), "public", "uploads", "lectures"),
-    path.join(process.cwd(), "public", "uploads", "sheets"),
-    path.join(process.cwd(), "public", "uploads", "submissions"),
-    path.join(process.cwd(), "public", "uploads", "avatars"),
-  ];
-  for (const dir of dirs) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-}
+import { getSupabaseStorage } from "../src/lib/supabase-storage";
 
 interface QuestionSeed {
   type: "MCQ" | "TRUE_FALSE";
@@ -60,6 +11,24 @@ interface QuestionSeed {
   options: string[];
   correct: number;
   marks: number;
+}
+
+async function prepareDemoSample(): Promise<number> {
+  const samplePath = path.join(process.cwd(), "public", "uploads", "demo-sample.pdf");
+  const sample = await fs.readFile(samplePath);
+  if (sample.subarray(0, 5).toString("ascii") !== "%PDF-") {
+    throw new Error("The shared demo sample is not a valid PDF.");
+  }
+
+  if (process.env.SKIP_DEMO_SAMPLE_UPLOAD !== "true") {
+    const { client, bucket } = getSupabaseStorage();
+    const { error } = await client.storage.from(bucket).upload("demo-sample.pdf", sample, {
+      contentType: "application/pdf",
+      upsert: true,
+    });
+    if (error) throw error;
+  }
+  return sample.length;
 }
 
 async function main() {
@@ -71,7 +40,7 @@ async function main() {
   }
 
   console.log("Seeding CHI Institute Portal database...");
-  ensureUploadDirs();
+  const demoSampleSize = await prepareDemoSample();
 
   // Idempotent clean reset in dependency order
   await prisma.examAttempt.deleteMany();
@@ -252,29 +221,10 @@ async function main() {
     courseMap[c.code] = created;
   }
 
-  // 4. Physical Placeholder PDFs in /public/uploads/{lectures,sheets}
+  // All demo materials share the bundled sample PDF.
   const materialByCourse: Record<string, { lectureId: string; sheetId: string }> = {};
   for (const c of curriculum) {
     const course = courseMap[c.code];
-    const docName = doctorsInput.find((d) => d.academicId === c.doc)?.name ?? "CHI Faculty";
-
-    fs.writeFileSync(
-      path.join(process.cwd(), "public", "uploads", "lectures", c.lecFile),
-      createSamplePdfBuffer(
-        `${c.code}: ${c.name}`,
-        "Lecture 01 - Core Concepts & Course Syllabus",
-        `Instructor: ${docName}`
-      )
-    );
-
-    fs.writeFileSync(
-      path.join(process.cwd(), "public", "uploads", "sheets", c.sheetFile),
-      createSamplePdfBuffer(
-        `${c.code}: ${c.name} - Sheet 1`,
-        "Solve all exercises and upload your PDF solution via the CHI Portal.",
-        "Total Marks: 20 | Academic Year 2026/2027"
-      )
-    );
 
     const lec = await prisma.courseMaterial.create({
       data: {
@@ -282,8 +232,8 @@ async function main() {
         type: "LECTURE",
         title: `Lecture 1: ${c.name}`,
         fileName: c.lecFile,
-        fileUrl: `/uploads/lectures/${c.lecFile}`,
-        fileSize: 1024,
+        fileUrl: "/uploads/demo-sample.pdf",
+        fileSize: demoSampleSize,
         uploadedById: course.doctorId,
       },
     });
@@ -294,8 +244,8 @@ async function main() {
         type: "SHEET",
         title: `Sheet 1: ${c.name}`,
         fileName: c.sheetFile,
-        fileUrl: `/uploads/sheets/${c.sheetFile}`,
-        fileSize: 1024,
+        fileUrl: "/uploads/demo-sample.pdf",
+        fileSize: demoSampleSize,
         uploadedById: course.doctorId,
       },
     });
@@ -505,16 +455,8 @@ async function main() {
         },
       });
 
-      // Seed sheet submissions + physical submission PDF
+      // Seed sheet submissions using the same sample PDF.
       const subFileName = `${s.academicId}_${c.code}_Solution.pdf`;
-      fs.writeFileSync(
-        path.join(process.cwd(), "public", "uploads", "submissions", subFileName),
-        createSamplePdfBuffer(
-          `${c.code} Sheet 1 Solution`,
-          `Submitted by ${s.name} (${s.academicId})`,
-          "Complete answers attached."
-        )
-      );
 
       await prisma.sheetSubmission.create({
         data: {
@@ -522,8 +464,8 @@ async function main() {
           courseId,
           studentId: user.id,
           fileName: subFileName,
-          fileUrl: `/uploads/submissions/${subFileName}`,
-          fileSize: 980,
+          fileUrl: "/uploads/demo-sample.pdf",
+          fileSize: demoSampleSize,
           notes: "Completed Sheet 1 exercises.",
           status: idx === 0 ? "GRADED" : "SUBMITTED",
           grade: idx === 0 ? 18.5 : null,

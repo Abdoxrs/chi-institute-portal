@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, KeyRound, LogOut, User as UserIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { getUploadDownloadUrl } from "@/lib/upload-url";
 
 interface UserProfileMenuProps {
   user: {
@@ -60,7 +61,7 @@ export function UserProfileMenu({ user }: UserProfileMenuProps) {
       >
         {user.avatarUrl ? (
           <Image
-            src={user.avatarUrl}
+            src={getUploadDownloadUrl(user.avatarUrl)}
             alt={user.name}
             width={36}
             height={36}

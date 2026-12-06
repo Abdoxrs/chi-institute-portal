@@ -25,14 +25,18 @@ weekly schedules, grades, and student records into one role-based application.
 
 - **Next.js 16 App Router** and **React 19**
 - **TypeScript**
-- **Prisma ORM 7** with the MariaDB Node.js driver adapter and **MySQL 8** for
-  relational persistence
+- **Prisma ORM 7** with the PostgreSQL driver adapter and **Supabase PostgreSQL**
+  for relational persistence
 - **Tailwind CSS 4** and local shadcn/ui-style components
 - **Playwright** for browser end-to-end tests and **Vitest** for unit tests
-- System fonts and local static/uploaded files; the application does not
-  require a runtime CDN or external service
+- One bundled demo PDF and private Supabase Storage for uploaded documents;
+  no uploaded files depend on the Vercel filesystem
 - Database-backed authentication rate limits, one-time hashed password-reset
   tokens, and session invalidation after password changes
+
+Prisma 7 reads datasource connection URLs from `prisma.config.ts`: `DIRECT_URL`
+is used for CLI schema operations when set, while the app uses pooled
+`DATABASE_URL` connections.
 
 ```text
 chi-institute-portal/
@@ -41,7 +45,8 @@ chi-institute-portal/
 │   └── seed.ts             # Demo users, courses, schedules, and grades
 ├── prisma.config.ts        # Prisma CLI database and seed configuration
 ├── public/
-│   └── uploads/            # Local lecture, sheet, and submission PDFs
+│   └── uploads/
+│       └── demo-sample.pdf # Shared seeded sample for demo materials/submissions
 ├── src/
 │   ├── actions/            # Server actions by portal role
 │   ├── app/
@@ -58,12 +63,13 @@ chi-institute-portal/
 
 ## Quick start
 
-Requirements: Node.js 20.19+ and npm, plus a running local MySQL 8 server. In
-phpMyAdmin, create a database named `chi_institute_portal` with the
-`utf8mb4_unicode_ci` collation. Set `DATABASE_URL` in `.env` to your MySQL
-username/password and database; the example assumes `root` has no password.
-The app, database, fonts, and demo PDFs then run locally. From the repository
-root:
+Requirements: Node.js 20.19+, npm, and a Supabase project. In Supabase, copy
+the Transaction Pooler connection string for `DATABASE_URL`, the direct
+PostgreSQL connection string for `DIRECT_URL`, and create a **private** Storage
+bucket named `chi-portal-files`. Copy `.env.example` to `.env`, then fill in
+the project reference, database password, service-role key, and a random
+`AUTH_SECRET`. Never expose the service-role key in a `NEXT_PUBLIC_*` variable.
+From the repository root:
 
 ```bash
 npm install
@@ -75,16 +81,11 @@ npm run dev
 ```
 
 On Windows PowerShell, use `Copy-Item .env.example .env` instead of the `cp`
-command. Update `DATABASE_URL` for your local MySQL credentials.
+command. `DIRECT_URL` is used by Prisma CLI schema operations; app requests use
+the Supabase pooler configured in `DATABASE_URL`.
 Open [http://localhost:3000](http://localhost:3000) and sign in with one of
 the accounts below. Seeding recreates demo records and should only be used
-with a disposable evaluation database. To rebuild the schema and restore the
-presentation data, run:
-
-```bash
-npx prisma db push
-npx prisma db seed
-```
+with a disposable evaluation database.
 
 ### Demo accounts
 
@@ -119,10 +120,47 @@ npm run test:e2e
 npm run test:all
 ```
 
-The test commands create and **reset** the separate local
-`chi_institute_portal_test` MySQL database configured by `TEST_DATABASE_URL`;
-they never use the main `DATABASE_URL`. Playwright starts the production
-server on port 3005 and uses the installed Chromium browser.
+The test commands **reset** the separate local PostgreSQL database configured
+by `TEST_DATABASE_URL`; it must be a local database whose name ends in `_test`.
+They never target the Supabase production database. Playwright starts the
+production server on port 3005 and uses the installed Chromium browser. E2E
+upload tests also require a private Supabase bucket named by
+`TEST_SUPABASE_STORAGE_BUCKET` (default `chi-portal-files-test`) and the
+server-only Supabase credentials; do not point it at the production bucket.
+
+## Supabase and Vercel deployment
+
+1. Create a Supabase project and copy its PostgreSQL connection strings.
+   Configure `DATABASE_URL` with the Transaction Pooler (port `6543`) and
+   `DIRECT_URL` with the direct connection or Session Pooler (port `5432`).
+   URL-encode special characters in the database password. Include
+   `sslmode=require`; the pooled URL should include
+   `pgbouncer=true&connection_limit=1`.
+2. In Supabase Storage, create a **private** bucket named `chi-portal-files`.
+   Uploads use the server-only service role, while app downloads are
+   authenticated and checked against course enrollment, ownership, or role.
+3. In Vercel, import the repository and set these Production environment
+   variables:
+   - `DATABASE_URL` — Supabase Transaction Pooler connection string.
+   - `DIRECT_URL` — Supabase direct or Session Pooler connection string.
+   - `SUPABASE_URL` — `https://<project-ref>.supabase.co`.
+   - `SUPABASE_SERVICE_ROLE_KEY` — the project service-role key; keep secret.
+   - `SUPABASE_STORAGE_BUCKET` — `chi-portal-files`.
+   - `AUTH_SECRET` — unique random secret of at least 32 characters.
+   - `APP_URL` — the deployed HTTPS origin.
+   - `ENABLE_DEMO_LOGIN` — `false` for public deployment.
+   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
+     and `SMTP_FROM` — configure if password-reset email is enabled.
+   - `CRON_SECRET` — optional secret for the scheduled exam-finalization route.
+4. Apply the schema from a trusted local machine or deployment job with
+   `npx prisma db push` after setting `DIRECT_URL`; run `npx prisma db seed`
+   only for a fresh demo database. The seed resets portal records and creates
+   published demo credentials, so do not run it against production data.
+5. Deploy with Vercel's default install/build flow. The project build command
+   runs `prisma generate` before `next build`. Uploaded PDFs and avatars are
+   stored in the private Supabase bucket; the seed copies the one bundled demo
+   PDF into that bucket, and all seeded materials reference its protected
+   download route.
 
 ### Production configuration
 
@@ -133,19 +171,13 @@ resets. Reset links are sent by email and only their hashes are stored. Demo
 login is disabled in production unless `ENABLE_DEMO_LOGIN=true` is deliberately
 set for a hosted evaluation. Never enable it for a public deployment.
 
-Uploaded documents are served through authenticated, resource-checked routes;
-the local filesystem upload adapter is suitable for a single-machine demo.
+Uploaded documents are served through authenticated, resource-checked routes.
 Uploads are limited to 15 MB and checked against allowed file extensions,
-declared MIME types, and file signatures before storage beneath the upload root.
-For multi-instance production deployments, use private object storage with
-short-lived signed URLs and a shared rate-limit store.
+declared MIME types, and file signatures before storage in Supabase Storage.
 
 A trusted scheduler can call `/api/cron/finalize-exams` and authenticate using the configured `CRON_SECRET` value. The route finalizes only expired in-progress attempts and is safe to run repeatedly.
 
 Do not run the demo seed against a production database: it deletes and
 recreates portal records using published demo credentials. Before publishing,
 create unique administrator credentials, disable demo login, configure HTTPS,
-SMTP, a persistent database volume with backups, and private persistent file
-storage. Configure production `DATABASE_URL` for a managed MySQL service with backups.
-The local upload directory requires durable disk; serverless or multi-instance
-deployments need shared private object storage.
+SMTP, and backups for the Supabase database and Storage bucket.

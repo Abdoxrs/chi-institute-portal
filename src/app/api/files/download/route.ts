@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import fs from "fs/promises";
 import path from "path";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isPathWithinDirectory } from "@/lib/upload-validation";
+import { getSupabaseObjectPath, getSupabaseStorage } from "@/lib/supabase-storage";
 
 type SessionUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
 
@@ -15,41 +14,55 @@ async function canAccessUpload(user: SessionUser, fileUrl: string): Promise<bool
   if (user.role === "ADMIN") return true;
 
   const relativePath = fileUrl.replace(/^\/+/, "");
-  const [root, folder] = relativePath.split("/");
-  if (root !== "uploads") return false;
+  if (!relativePath.startsWith("uploads/")) return false;
+  const folder = relativePath.split("/")[1];
 
   if (folder === "avatars") return true;
 
-  if (folder === "submissions") {
-    const submission = await prisma.sheetSubmission.findFirst({
-      where: { fileUrl },
-      select: { studentId: true, course: { select: { doctorId: true } } },
-    });
-    if (!submission) return false;
-    return submission.studentId === user.id || submission.course.doctorId === user.id;
+  const submissions = await prisma.sheetSubmission.findMany({
+    where: { fileUrl },
+    select: { studentId: true, course: { select: { doctorId: true } } },
+  });
+  if (submissions.some(
+    (submission) => submission.studentId === user.id || submission.course.doctorId === user.id
+  )) {
+    return true;
   }
 
-  if (folder === "lectures" || folder === "sheets") {
-    const material = await prisma.courseMaterial.findFirst({
-      where: { fileUrl },
-      select: { courseId: true, course: { select: { doctorId: true } } },
-    });
-    if (!material) return false;
-    if (material.course.doctorId === user.id) return true;
+  if (folder === "submissions") return false;
 
-    const enrollment = await prisma.enrollment.findUnique({
-      where: {
-        studentId_courseId: {
-          studentId: user.id,
-          courseId: material.courseId,
+  const materials = await prisma.courseMaterial.findMany({
+    where: { fileUrl },
+    select: {
+      course: {
+        select: {
+          doctorId: true,
+          enrollments: {
+            where: { studentId: user.id },
+            select: { id: true },
+          },
         },
       },
-      select: { id: true },
-    });
-    return Boolean(enrollment);
-  }
+    },
+  });
+  return materials.some(
+    (material) =>
+      material.course.doctorId === user.id || material.course.enrollments.length > 0
+  );
+}
 
-  return false;
+function getContentType(fileUrl: string): string {
+  const extension = path.extname(fileUrl).toLowerCase();
+  return (
+    {
+      ".pdf": "application/pdf",
+      ".png": "image/png",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".webp": "image/webp",
+      ".gif": "image/gif",
+    }[extension] ?? "application/octet-stream"
+  );
 }
 
 export async function GET(req: Request) {
@@ -66,51 +79,39 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Invalid file path" }, { status: 400 });
   }
 
-  const relativePath = fileUrl.replace(/^\/+/, "");
-  const uploadsRoot = path.resolve(process.cwd(), "public", "uploads");
-  const targetPath = path.resolve(process.cwd(), "public", relativePath);
-
-  if (!isPathWithinDirectory(uploadsRoot, targetPath)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  let objectPath: string | null;
+  try {
+    objectPath = getSupabaseObjectPath(fileUrl);
+  } catch {
+    return NextResponse.json({ error: "Invalid file path" }, { status: 400 });
   }
 
   if (!(await canAccessUpload(user, fileUrl))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  try {
-    const data = await fs.readFile(targetPath);
-    const baseName = downloadName || path.basename(targetPath);
-    const ext = path.extname(targetPath).toLowerCase();
-    const contentType =
-      ext === ".pdf"
-        ? "application/pdf"
-        : ext === ".png"
-        ? "image/png"
-        : ext === ".jpg" || ext === ".jpeg"
-        ? "image/jpeg"
-        : ext === ".webp"
-        ? "image/webp"
-        : ext === ".gif"
-        ? "image/gif"
-        : "application/octet-stream";
-
-    // Avatars are rendered inline by the header/profile UI; documents are
-    // always forced downloads.
-    const disposition = ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".webp" || ext === ".gif"
-      ? "inline"
-      : "attachment";
-
-    return new NextResponse(data, {
-      status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Content-Disposition": `${disposition}; filename="${encodeURIComponent(baseName)}"`,
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
-      },
-    });
-  } catch {
-    return NextResponse.json({ error: "File not found" }, { status: 404 });
+  if (!objectPath) {
+    return NextResponse.json({ error: "Invalid file path" }, { status: 400 });
   }
+  const { client, bucket } = getSupabaseStorage();
+  const { data: file, error } = await client.storage.from(bucket).download(objectPath);
+  if (error || !file) {
+    console.error("Supabase file download failed:", error);
+    return NextResponse.json({ error: "File could not be retrieved from storage" }, { status: 502 });
+  }
+  const data = new Uint8Array(await file.arrayBuffer());
+
+  const baseName = path.basename(downloadName || fileUrl);
+  const extension = path.extname(baseName).toLowerCase();
+  const isImage = [".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(extension);
+
+  return new NextResponse(data, {
+    status: 200,
+    headers: {
+      "Content-Type": getContentType(fileUrl),
+      "Content-Disposition": `${isImage ? "inline" : "attachment"}; filename="${encodeURIComponent(baseName)}"`,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+    },
+  });
 }

@@ -1,6 +1,6 @@
-import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { getUploadValidationError, isPathWithinDirectory } from "@/lib/upload-validation";
+import { getUploadValidationError } from "@/lib/upload-validation";
+import { getSupabaseObjectPath } from "@/lib/supabase-storage";
 
 describe("upload validation", () => {
   it("accepts a PDF with the matching MIME type and file signature", () => {
@@ -40,10 +40,13 @@ describe("upload validation", () => {
     ).toMatch(/content/);
   });
 
-  it("allows paths within uploads but rejects traversal and sibling-prefix paths", () => {
-    const uploads = path.join(path.sep, "app", "public", "uploads");
-    expect(isPathWithinDirectory(uploads, path.join(uploads, "a.pdf"))).toBe(true);
-    expect(isPathWithinDirectory(uploads, `${uploads}-evil${path.sep}a.pdf`)).toBe(false);
-    expect(isPathWithinDirectory(uploads, path.join(path.sep, "app", "secret.txt"))).toBe(false);
+  it("maps portal upload URLs to safe Supabase object keys", () => {
+    expect(getSupabaseObjectPath("/uploads/lectures/123_abc_lecture.pdf")).toBe(
+      "lectures/123_abc_lecture.pdf"
+    );
+    expect(getSupabaseObjectPath("/uploads/demo-sample.pdf")).toBe("demo-sample.pdf");
+    expect(() => getSupabaseObjectPath("/uploads/lectures/../secret.pdf")).toThrow(
+      "Invalid uploaded file path."
+    );
   });
 });

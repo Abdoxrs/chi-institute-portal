@@ -1,13 +1,8 @@
 import { NextResponse } from "next/server";
-import fs from "fs/promises";
-import path from "path";
 import crypto from "crypto";
 import { getCurrentUser } from "@/lib/auth";
-import {
-  getUploadValidationError,
-  isPathWithinDirectory,
-  type UploadFolder,
-} from "@/lib/upload-validation";
+import { getUploadValidationError, type UploadFolder } from "@/lib/upload-validation";
+import { getSupabaseStorage } from "@/lib/supabase-storage";
 
 const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15 MB
 const ALLOWED_FOLDERS: UploadFolder[] = ["lectures", "sheets", "submissions", "avatars"];
@@ -56,18 +51,17 @@ export async function POST(req: Request) {
 
     const uniquePrefix = `${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
     const storedName = `${uniquePrefix}_${originalName}`;
-    const uploadDir = path.join(process.cwd(), "public", "uploads", folder);
-    const uploadsRoot = path.resolve(process.cwd(), "public", "uploads");
-    const targetPath = path.resolve(uploadDir, storedName);
-    if (!isPathWithinDirectory(uploadsRoot, targetPath)) {
-      return NextResponse.json({ error: "Invalid upload path" }, { status: 400 });
-    }
-    await fs.mkdir(uploadDir, { recursive: true });
-
-    await fs.writeFile(targetPath, buffer);
+    const { client, bucket } = getSupabaseStorage();
+    const { error } = await client.storage
+      .from(bucket)
+      .upload(`${folder}/${storedName}`, buffer, {
+        contentType: file.type,
+        upsert: false,
+      });
+    if (error) throw error;
 
     return NextResponse.json({
-      fileName: file.name,
+      fileName: originalName,
       fileUrl: `/uploads/${folder}/${storedName}`,
       fileSize: file.size,
     });
