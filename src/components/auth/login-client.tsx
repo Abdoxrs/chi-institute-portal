@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
+const DEMO_PASSWORD = "Chi@2026";
+
 export interface DemoAccountItem {
   academicId: string;
   name: string;
@@ -28,6 +30,7 @@ export function LoginClient({
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [demoFilter, setDemoFilter] = React.useState<"ALL" | "STUDENT" | "DOCTOR" | "ADMIN">("ALL");
+  const [selectedDemoId, setSelectedDemoId] = React.useState<string | null>(null);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -53,27 +56,10 @@ export function LoginClient({
     }
   }
 
-  async function handleDemoLogin(academicId: string, name: string) {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/auth/demo-login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ academicId }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Demo login failed");
-      } else {
-        toast.success(`Signed in as ${name}`);
-        router.push(data.redirectTo);
-        router.refresh();
-      }
-    } catch {
-      toast.error("Demo login failed");
-    } finally {
-      setLoading(false);
-    }
+  function handleSelectDemoAccount(account: DemoAccountItem) {
+    setIdentifier(account.academicId);
+    setPassword(DEMO_PASSWORD);
+    setSelectedDemoId(account.academicId);
   }
 
   const filteredDemos =
@@ -106,7 +92,7 @@ export function LoginClient({
                 <span>Role-Based Access (Student • Doctor • Admin)</span>
               </div>
               {demoEnabled && (
-                <p>Default demo password: <code className="text-slate-200 font-mono">Chi@2026</code></p>
+                <p>Default demo password: <code className="text-slate-200 font-mono">{DEMO_PASSWORD}</code></p>
               )}
             </div>
           </div>
@@ -128,7 +114,10 @@ export function LoginClient({
                     type="text"
                     required
                     value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
+                    onChange={(e) => {
+                      setIdentifier(e.target.value);
+                      setSelectedDemoId(null);
+                    }}
                     placeholder="e.g. 2024030027 or DOC-101"
                     className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
@@ -145,7 +134,10 @@ export function LoginClient({
                     type="password"
                     required
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setSelectedDemoId(null);
+                    }}
                     placeholder="••••••••"
                     className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
@@ -166,7 +158,9 @@ export function LoginClient({
                 Forgot Password?
               </Link>
               {demoEnabled && (
-                <span className="text-xs text-slate-400">14 Scoped Demo Accounts</span>
+                <span className="text-xs text-slate-400">
+                  {demoAccounts.length} Scoped Demo Accounts
+                </span>
               )}
             </div>
           </div>
@@ -181,8 +175,8 @@ export function LoginClient({
                 <Sparkles className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Quick Demo Login</h3>
-                <p className="text-xs text-slate-500">1-click role switcher for evaluation</p>
+                <h3 className="text-base font-bold text-slate-900">Demo Accounts</h3>
+                <p className="text-xs text-slate-500">Select an account to fill sign-in details</p>
               </div>
             </div>
           </div>
@@ -199,7 +193,7 @@ export function LoginClient({
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                {tab === "ALL" ? "All (14)" : tab}
+                {tab === "ALL" ? `All (${demoAccounts.length})` : tab}
               </button>
             ))}
           </div>
@@ -210,8 +204,14 @@ export function LoginClient({
                 key={acc.academicId}
                 type="button"
                 disabled={loading}
-                onClick={() => handleDemoLogin(acc.academicId, acc.name)}
-                className="w-full text-left p-2.5 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition flex items-center justify-between gap-2 cursor-pointer group"
+                aria-label={`Fill sign-in details for ${acc.name}`}
+                aria-pressed={selectedDemoId === acc.academicId}
+                onClick={() => handleSelectDemoAccount(acc)}
+                className={`w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer group ${
+                  selectedDemoId === acc.academicId
+                    ? "border-indigo-500 bg-indigo-50/60"
+                    : "border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40"
+                }`}
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
