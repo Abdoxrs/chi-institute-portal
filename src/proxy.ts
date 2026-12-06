@@ -1,12 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
+import { getAuthSecret } from "./lib/auth-secret";
 
 const SESSION_COOKIE_NAME = "chi_session";
-
-function getJwtSecret(): Uint8Array {
-  const secret = process.env.AUTH_SECRET || "chi-institute-portal-super-secret-jwt-key-2026";
-  return new TextEncoder().encode(secret);
-}
 
 function getRoleHome(role: string): string {
   if (role === "ADMIN") return "/admin";
@@ -14,14 +10,17 @@ function getRoleHome(role: string): string {
   return "/student";
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Allow public auth routes, static assets, and Next internals
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/auth") ||
-    pathname.startsWith("/uploads") ||
+    pathname.startsWith("/api/cron/") ||
+    // Avatars are non-sensitive profile images and must stay reachable by the
+    // Next.js image optimizer, which performs cookie-less internal requests.
+    pathname.startsWith("/uploads/avatars/") ||
     pathname === "/login" ||
     pathname === "/forgot-password" ||
     pathname === "/reset-password" ||
@@ -40,7 +39,7 @@ export async function middleware(request: NextRequest) {
 
   let role = "";
   try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
+    const { payload } = await jwtVerify(token, getAuthSecret());
     role = typeof payload.role === "string" ? payload.role : "";
   } catch {
     if (pathname.startsWith("/api/")) {
@@ -53,6 +52,17 @@ export async function middleware(request: NextRequest) {
 
   if (!role) {
     return NextResponse.redirect(new URL("/login", request.url));
+  }
+
+  // Route every uploaded file through the authorization-aware download handler.
+  // Without this, files under /public/uploads would be readable by anyone who
+  // knows the path (student submissions, graded work, etc.).
+  if (pathname.startsWith("/uploads/")) {
+    const rewriteUrl = request.nextUrl.clone();
+    rewriteUrl.pathname = "/api/files/download";
+    rewriteUrl.search = "";
+    rewriteUrl.searchParams.set("path", pathname);
+    return NextResponse.rewrite(rewriteUrl);
   }
 
   if (pathname === "/") {

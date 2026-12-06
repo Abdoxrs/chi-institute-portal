@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CalendarDays, Clock, Lock, MapPin, User } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/auth";
+import { requireStudentProfile } from "@/lib/auth";
 import { getTermLabel } from "@/lib/gpa";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,8 +13,7 @@ export const dynamic = "force-dynamic";
 const DAYS_ORDER = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"];
 
 export default async function StudentTimetablePage() {
-  const user = await requireRole(["STUDENT"]);
-  const profile = user.studentProfile!;
+  const { user, profile } = await requireStudentProfile();
 
   const enrollments = await prisma.enrollment.findMany({
     where: {

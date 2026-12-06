@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Award, Bell, BookOpen, CalendarClock, CheckCircle2, Clock, FileText, Lock } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/auth";
+import { requireStudentProfile } from "@/lib/auth";
 import { computeGpa, getTermLabel } from "@/lib/gpa";
 import { formatDateTime } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,8 +12,7 @@ import { GpaTrendChart, type TermGpaPoint } from "@/components/charts/gpa-trend-
 export const dynamic = "force-dynamic";
 
 export default async function StudentDashboardPage() {
-  const user = await requireRole(["STUDENT"]);
-  const profile = user.studentProfile!;
+  const { user, profile } = await requireStudentProfile();
 
   const [allEnrollments, lock, submissions, attendanceRecords, announcements] = await Promise.all([
     prisma.enrollment.findMany({

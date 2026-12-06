@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { changePasswordSchema, updateProfileSchema } from "@/lib/validation";
+import { removeUnreferencedUpload } from "@/lib/upload-files";
 
 export async function updateProfileAction(input: {
   name: string;
@@ -39,6 +40,9 @@ export async function updateProfileAction(input: {
       avatarUrl: parsed.data.avatarUrl || null,
     },
   });
+  if (user.avatarUrl && user.avatarUrl !== parsed.data.avatarUrl) {
+    await removeUnreferencedUpload(user.avatarUrl);
+  }
 
   revalidatePath("/profile");
   revalidatePath("/student");
@@ -68,7 +72,7 @@ export async function changePasswordAction(input: {
   const newHash = await bcrypt.hash(parsed.data.newPassword, 10);
   await prisma.user.update({
     where: { id: sessionUser.id },
-    data: { passwordHash: newHash },
+    data: { passwordHash: newHash, sessionVersion: { increment: 1 } },
   });
 
   return { success: "Password changed successfully." };

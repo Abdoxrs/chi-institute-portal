@@ -3,27 +3,27 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
     "db:push": "prisma db push",
-    "db:seed": "tsx prisma/seed.ts",
+    "db:seed": "prisma db seed",
     "test:unit": "node scripts/prepare-test-db.mjs && vitest run",
     "test:e2e": "node scripts/prepare-test-db.mjs && playwright test",
     "test:all": "npm run test:unit && npm run test:e2e"
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
-  },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-mariadb": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "jose": "^6.3.0",
     "lucide-react": "^1.88.0",
-    "next": "15.5.29",
-    "prisma": "^6.19.3",
+    "mariadb": "^3.5.5",
+    "next": "^16.5.0",
+    "nodemailer": "^10.6.3",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "recharts": "^3.11.3",
@@ -36,14 +36,20 @@
     "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
-    "@types/node": "^20",
+    "@types/node": "^24.19.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "dotenv": "^18.0.10",
     "eslint": "^9",
-    "eslint-config-next": "15.5.29",
+    "eslint-config-next": "^16.5.0",
+    "prisma": "^7.10.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
-    "vitest": "^3.2.7"
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "effect": "3.22.6"
   }
 }

@@ -23,19 +23,23 @@ weekly schedules, grades, and student records into one role-based application.
 
 ## Technology and architecture
 
-- **Next.js 15 App Router** and **React 19**
+- **Next.js 16 App Router** and **React 19**
 - **TypeScript**
-- **Prisma ORM** with **SQLite** for local, file-based persistence
+- **Prisma ORM 7** with the MariaDB Node.js driver adapter and **MySQL 8** for
+  relational persistence
 - **Tailwind CSS 4** and local shadcn/ui-style components
 - **Playwright** for browser end-to-end tests and **Vitest** for unit tests
 - System fonts and local static/uploaded files; the application does not
   require a runtime CDN or external service
+- Database-backed authentication rate limits, one-time hashed password-reset
+  tokens, and session invalidation after password changes
 
 ```text
 chi-institute-portal/
 ├── prisma/
 │   ├── schema.prisma       # Database schema
 │   └── seed.ts             # Demo users, courses, schedules, and grades
+├── prisma.config.ts        # Prisma CLI database and seed configuration
 ├── public/
 │   └── uploads/            # Local lecture, sheet, and submission PDFs
 ├── src/
@@ -43,7 +47,7 @@ chi-institute-portal/
 │   ├── app/
 │   │   ├── (auth)/         # Login and password recovery
 │   │   ├── (portal)/       # Student, doctor, and admin pages
-│   │   └── api/            # Authentication and file routes
+│   │   └── api/            # Authentication, private files, exam reconciliation
 │   ├── components/         # Role pages, layout, and UI components
 │   └── lib/                # Authentication, Prisma, GPA, and validation
 ├── tests/
@@ -54,26 +58,31 @@ chi-institute-portal/
 
 ## Quick start
 
-Requirements: Node.js 20 or newer and npm. Once dependencies are installed,
-the app, SQLite database, fonts, and demo PDFs run locally without internet
-access. From the repository root:
+Requirements: Node.js 20.19+ and npm, plus a running local MySQL 8 server. In
+phpMyAdmin, create a database named `chi_institute_portal` with the
+`utf8mb4_unicode_ci` collation. Set `DATABASE_URL` in `.env` to your MySQL
+username/password and database; the example assumes `root` has no password.
+The app, database, fonts, and demo PDFs then run locally. From the repository
+root:
 
 ```bash
 npm install
 cp .env.example .env
+npx prisma generate
 npx prisma db push
 npx prisma db seed
 npm run dev
 ```
 
-On Windows PowerShell, `Copy-Item .env.example .env` can be used instead of
-`cp .env.example .env`. Open [http://localhost:3000](http://localhost:3000)
-and sign in with one of the accounts below. The local database is
-`prisma/dev.db`; seeding creates the demo data and resets existing seeded
-records. To restore the original presentation data later, run:
+On Windows PowerShell, use `Copy-Item .env.example .env` instead of the `cp`
+command. Update `DATABASE_URL` for your local MySQL credentials.
+Open [http://localhost:3000](http://localhost:3000) and sign in with one of
+the accounts below. Seeding recreates demo records and should only be used
+with a disposable evaluation database. To rebuild the schema and restore the
+presentation data, run:
 
 ```bash
-npx prisma db push --force-reset
+npx prisma db push
 npx prisma db seed
 ```
 
@@ -110,5 +119,33 @@ npm run test:e2e
 npm run test:all
 ```
 
-The test commands prepare an isolated `prisma/test.db`. Playwright starts the
-production server on port 3005 and uses the installed Chromium browser.
+The test commands create and **reset** the separate local
+`chi_institute_portal_test` MySQL database configured by `TEST_DATABASE_URL`;
+they never use the main `DATABASE_URL`. Playwright starts the production
+server on port 3005 and uses the installed Chromium browser.
+
+### Production configuration
+
+Set a unique, random `AUTH_SECRET` (at least 32 characters), the public
+`APP_URL`, and your SMTP connection settings (`SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) before enabling production password
+resets. Reset links are sent by email and only their hashes are stored. Demo
+login is disabled in production unless `ENABLE_DEMO_LOGIN=true` is deliberately
+set for a hosted evaluation. Never enable it for a public deployment.
+
+Uploaded documents are served through authenticated, resource-checked routes;
+the local filesystem upload adapter is suitable for a single-machine demo.
+Uploads are limited to 15 MB and checked against allowed file extensions,
+declared MIME types, and file signatures before storage beneath the upload root.
+For multi-instance production deployments, use private object storage with
+short-lived signed URLs and a shared rate-limit store.
+
+A trusted scheduler can call `/api/cron/finalize-exams` and authenticate using the configured `CRON_SECRET` value. The route finalizes only expired in-progress attempts and is safe to run repeatedly.
+
+Do not run the demo seed against a production database: it deletes and
+recreates portal records using published demo credentials. Before publishing,
+create unique administrator credentials, disable demo login, configure HTTPS,
+SMTP, a persistent database volume with backups, and private persistent file
+storage. Configure production `DATABASE_URL` for a managed MySQL service with backups.
+The local upload directory requires durable disk; serverless or multi-instance
+deployments need shared private object storage.

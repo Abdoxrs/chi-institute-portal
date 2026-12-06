@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CalendarDays, CheckCircle2, Clock, FileText, Lock, PlayCircle } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/auth";
+import { requireStudentProfile } from "@/lib/auth";
 import { formatDateOnly, formatDateTime } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 export const dynamic = "force-dynamic";
 
 export default async function StudentExamsPage() {
-  const user = await requireRole(["STUDENT"]);
-  const profile = user.studentProfile!;
+  const { user, profile } = await requireStudentProfile();
 
   const enrollments = await prisma.enrollment.findMany({
     where: {
@@ -102,6 +101,15 @@ export default async function StudentExamsPage() {
             const isUpcoming = now < ex.startAt;
             const isExpired = now > ex.deadlineAt && !completed;
             const isActive = !completed && !isUpcoming && !isExpired;
+            // The attempt may expire before the exam window closes (duration
+            // limit). Such attempts must still be finalised server-side.
+            const attemptExpired =
+              Boolean(ex.attempt && ex.attempt.status === "IN_PROGRESS") &&
+              now.getTime() >
+                Math.min(
+                  (ex.attempt?.startedAt.getTime() ?? 0) + ex.durationMinutes * 60 * 1000,
+                  ex.deadlineAt.getTime()
+                );
 
             return (
               <Card key={ex.id} className="flex flex-col justify-between">
@@ -113,10 +121,12 @@ export default async function StudentExamsPage() {
                         <CheckCircle2 className="w-3 h-3 mr-1" />
                         Score: {ex.attempt?.score}/{ex.totalMarks}
                       </Badge>
-                    ) : isActive ? (
+                    ) : isActive && !attemptExpired ? (
                       <Badge variant="sky">Active Now</Badge>
                     ) : isUpcoming ? (
                       <Badge variant="amber">Upcoming</Badge>
+                    ) : attemptExpired ? (
+                      <Badge variant="rose">Time Expired</Badge>
                     ) : (
                       <Badge variant="rose">Closed (Deadline Passed)</Badge>
                     )}
@@ -155,11 +165,15 @@ export default async function StudentExamsPage() {
                           View Graded Results
                         </Button>
                       </Link>
-                    ) : isActive ? (
+                    ) : isActive || attemptExpired ? (
                       <Link href={`/student/exams/${ex.id}`}>
                         <Button variant="secondary" className="w-full">
                           <PlayCircle className="w-4 h-4" />
-                          {ex.attempt ? "Resume Exam" : "Start Online Exam"}
+                          {attemptExpired
+                            ? "Finalize Expired Attempt"
+                            : ex.attempt
+                            ? "Resume Exam"
+                            : "Start Online Exam"}
                         </Button>
                       </Link>
                     ) : (

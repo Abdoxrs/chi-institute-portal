@@ -25,12 +25,14 @@ describe("Authentication, Seeded Accounts & JWT Verification", () => {
       sub: "user-123",
       role: "DOCTOR",
       academicId: "DOC-101",
+      sessionVersion: 0,
     });
     const decoded = await verifySessionToken(token);
     expect(decoded).toEqual({
       sub: "user-123",
       role: "DOCTOR",
       academicId: "DOC-101",
+      sessionVersion: 0,
     });
 
     const invalid = await verifySessionToken("tampered.jwt.token");

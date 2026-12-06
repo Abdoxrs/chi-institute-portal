@@ -28,7 +28,10 @@ export function ProfileClient({ user }: ProfileClientProps) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const initialTab = searchParams.get("tab") === "security" ? "security" : "profile";
-  const [activeTab, setActiveTab] = React.useState<"profile" | "security">(initialTab);
+  const [activeTabOverride, setActiveTabOverride] = React.useState<"profile" | "security" | null>(
+    null
+  );
+  const activeTab = activeTabOverride ?? initialTab;
 
   const [name, setName] = React.useState(user.name);
   const [email, setEmail] = React.useState(user.email);
@@ -42,10 +45,6 @@ export function ProfileClient({ user }: ProfileClientProps) {
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [savingPassword, setSavingPassword] = React.useState(false);
-
-  React.useEffect(() => {
-    setActiveTab(searchParams.get("tab") === "security" ? "security" : "profile");
-  }, [searchParams]);
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -123,7 +122,7 @@ export function ProfileClient({ user }: ProfileClientProps) {
         <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1 shadow-xs">
           <button
             type="button"
-            onClick={() => setActiveTab("profile")}
+            onClick={() => setActiveTabOverride("profile")}
             className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
               activeTab === "profile"
                 ? "bg-slate-900 text-white"
@@ -134,7 +133,7 @@ export function ProfileClient({ user }: ProfileClientProps) {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab("security")}
+            onClick={() => setActiveTabOverride("security")}
             className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
               activeTab === "security"
                 ? "bg-slate-900 text-white"

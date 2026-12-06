@@ -32,6 +32,9 @@ export async function POST(req: Request) {
     if ((folder === "lectures" || folder === "sheets") && user.role === "STUDENT") {
       return NextResponse.json({ error: "Students cannot upload course materials" }, { status: 403 });
     }
+    if (folder === "submissions" && user.role !== "STUDENT") {
+      return NextResponse.json({ error: "Only students can upload sheet solutions" }, { status: 403 });
+    }
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
@@ -41,7 +44,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "File must be between 1B and 15MB" }, { status: 400 });
     }
 
-    const originalName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const originalName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180);
+    if (!originalName || originalName === "." || originalName === "..") {
+      return NextResponse.json({ error: "Invalid file name" }, { status: 400 });
+    }
     const buffer = Buffer.from(await file.arrayBuffer());
     const validationError = getUploadValidationError(originalName, file.type, buffer, folder);
     if (validationError) {

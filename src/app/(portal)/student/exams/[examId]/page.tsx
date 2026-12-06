@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
+import { parseStoredExamAnswers, parseStoredQuestionOptions } from "@/lib/exam-utils";
 import { ExamRunnerClient } from "@/components/student/exam-runner-client";
 
 export const dynamic = "force-dynamic";
@@ -35,9 +36,14 @@ export default async function StudentExamRunnerPage({
 
   const attempt = exam.attempts[0] ?? null;
   const isCompleted = Boolean(attempt && attempt.status !== "IN_PROGRESS");
+  // Serialize one server timestamp so the client timer hydrates deterministically.
+  // eslint-disable-next-line react-hooks/purity
+  const initialNowMs = Date.now();
 
   return (
     <ExamRunnerClient
+      key={attempt?.id ?? "not-started"}
+      initialNowMs={initialNowMs}
       exam={{
         id: exam.id,
         title: exam.title,
@@ -56,7 +62,7 @@ export default async function StudentExamRunnerPage({
               submittedAt: attempt.submittedAt ? attempt.submittedAt.toISOString() : null,
               status: attempt.status,
               score: attempt.score,
-              answers: JSON.parse(attempt.answersJson || "{}"),
+              answers: parseStoredExamAnswers(attempt.answersJson),
             }
           : null
       }
@@ -64,7 +70,7 @@ export default async function StudentExamRunnerPage({
         id: q.id,
         type: q.type,
         prompt: q.prompt,
-        options: JSON.parse(q.optionsJson) as string[],
+        options: parseStoredQuestionOptions(q.optionsJson),
         marks: q.marks,
         // Never leak correctOptionIndex to the client before submission
         ...(isCompleted ? { correctOptionIndex: q.correctOptionIndex } : {}),

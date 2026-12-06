@@ -4,7 +4,15 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
-import { calculateGradeInfo } from "@/lib/gpa";
+import {
+  calculateExamScore,
+  parseStoredExamAnswers,
+  parseStoredQuestionOptions,
+  sanitizeExamAnswers,
+} from "@/lib/exam-utils";
+import { syncExamScoreToEnrollment } from "@/lib/exam-maintenance";
+import { removeUnreferencedUpload } from "@/lib/upload-files";
+import { submitSheetSchema } from "@/lib/validation";
 
 export async function toggleCourseRegistrationAction(courseId: string) {
   const user = await requireRole(["STUDENT"]);
@@ -36,6 +44,11 @@ export async function toggleCourseRegistrationAction(courseId: string) {
   });
 
   if (existing) {
+    // Never allow a completed/failed historical record to be dropped by a
+    // registration toggle.
+    if (existing.status !== "ENROLLED") {
+      return { error: "This course is already part of your academic record and cannot be dropped." };
+    }
     await prisma.enrollment.delete({ where: { id: existing.id } });
   } else {
     await prisma.enrollment.create({
@@ -106,15 +119,6 @@ export async function lockSemesterRegistrationAction() {
   return { success: "Course registration confirmed and permanently locked for this semester." };
 }
 
-const submitSheetSchema = z.object({
-  materialId: z.string().min(1),
-  courseId: z.string().min(1),
-  fileName: z.string().min(1),
-  fileUrl: z.string().min(1),
-  fileSize: z.number().int().nonnegative(),
-  notes: z.string().trim().max(500).optional(),
-});
-
 export async function submitSheetAction(input: z.infer<typeof submitSheetSchema>) {
   const user = await requireRole(["STUDENT"]);
   const parsed = submitSheetSchema.safeParse(input);
@@ -122,11 +126,22 @@ export async function submitSheetAction(input: z.infer<typeof submitSheetSchema>
     return { error: "Invalid submission payload" };
   }
 
+  const cleanupNewUpload = () => removeUnreferencedUpload(parsed.data.fileUrl);
   const enrollment = await prisma.enrollment.findUnique({
     where: { studentId_courseId: { studentId: user.id, courseId: parsed.data.courseId } },
   });
   if (!enrollment) {
+    await cleanupNewUpload();
     return { error: "You are not enrolled in this course." };
+  }
+
+  const material = await prisma.courseMaterial.findUnique({
+    where: { id: parsed.data.materialId },
+    select: { courseId: true, type: true },
+  });
+  if (!material || material.courseId !== parsed.data.courseId || material.type !== "SHEET") {
+    await cleanupNewUpload();
+    return { error: "The selected sheet does not belong to this course." };
   }
 
   const existing = await prisma.sheetSubmission.findUnique({
@@ -134,6 +149,7 @@ export async function submitSheetAction(input: z.infer<typeof submitSheetSchema>
   });
 
   if (existing && existing.status === "GRADED") {
+    await cleanupNewUpload();
     return { error: "This sheet has already been graded and cannot be re-uploaded." };
   }
 
@@ -157,6 +173,9 @@ export async function submitSheetAction(input: z.infer<typeof submitSheetSchema>
       status: "SUBMITTED",
     },
   });
+  if (existing && existing.fileUrl !== parsed.data.fileUrl) {
+    await removeUnreferencedUpload(existing.fileUrl);
+  }
 
   revalidatePath("/student/lectures");
   revalidatePath("/student");
@@ -185,6 +204,10 @@ export async function startExamAttemptAction(examId: string) {
     where: { examId_studentId: { examId, studentId: user.id } },
   });
   if (existing) {
+    // Invalidate any prefetched/cached runner payload so the client sees the
+    // in-progress attempt immediately after navigation.
+    revalidatePath(`/student/exams/${examId}`);
+    revalidatePath("/student/exams");
     return { attemptId: existing.id };
   }
 
@@ -207,7 +230,68 @@ export async function startExamAttemptAction(examId: string) {
     },
   });
 
+  revalidatePath(`/student/exams/${examId}`);
+  revalidatePath("/student/exams");
+  revalidatePath("/student");
   return { attemptId: attempt.id };
+}
+
+/**
+ * Persist in-progress answers so a late/auto submission is graded from what
+ * the student actually saved before the server-side hard stop.
+ */
+export async function saveExamProgressAction(input: {
+  examId: string;
+  answers: Record<string, number>;
+}) {
+  const user = await requireRole(["STUDENT"]);
+  if (!input || typeof input.examId !== "string") {
+    return { error: "Invalid exam." };
+  }
+
+  const exam = await prisma.exam.findUnique({
+    where: { id: input.examId },
+    select: {
+      id: true,
+      isPublished: true,
+      durationMinutes: true,
+      deadlineAt: true,
+      questions: { select: { id: true, correctOptionIndex: true, marks: true, optionsJson: true } },
+    },
+  });
+  if (!exam || !exam.isPublished) {
+    return { error: "Exam not found." };
+  }
+
+  const attempt = await prisma.examAttempt.findUnique({
+    where: { examId_studentId: { examId: exam.id, studentId: user.id } },
+  });
+  if (!attempt || attempt.status !== "IN_PROGRESS") {
+    return { error: "Exam is not in progress." };
+  }
+
+  const hardEndMs = Math.min(
+    attempt.startedAt.getTime() + exam.durationMinutes * 60 * 1000,
+    exam.deadlineAt.getTime()
+  );
+  if (Date.now() > hardEndMs + 60 * 1000) {
+    return { error: "The exam time limit has expired." };
+  }
+
+  const answers = sanitizeExamAnswers(
+    input.answers,
+    exam.questions.map((question) => ({
+      ...question,
+      optionCount: parseStoredQuestionOptions(question.optionsJson).length,
+    }))
+  );
+  const updated = await prisma.examAttempt.updateMany({
+    where: { id: attempt.id, status: "IN_PROGRESS" },
+    data: { answersJson: JSON.stringify(answers) },
+  });
+  if (updated.count !== 1) return { error: "Exam is no longer in progress." };
+
+  return { success: true };
 }
 
 export async function submitExamAttemptAction(input: {
@@ -216,11 +300,16 @@ export async function submitExamAttemptAction(input: {
   autoSubmitted?: boolean;
 }) {
   const user = await requireRole(["STUDENT"]);
+
+  if (!input || typeof input.examId !== "string") {
+    return { error: "Invalid exam submission." };
+  }
+
   const exam = await prisma.exam.findUnique({
     where: { id: input.examId },
     include: { questions: true },
   });
-  if (!exam) return { error: "Exam not found" };
+  if (!exam || !exam.isPublished) return { error: "Exam not found" };
 
   const attempt = await prisma.examAttempt.findUnique({
     where: { examId_studentId: { examId: exam.id, studentId: user.id } },
@@ -230,75 +319,61 @@ export async function submitExamAttemptAction(input: {
     return { error: "Exam has already been submitted." };
   }
 
-  // Auto-grading engine
-  let earnedScore = 0;
-  for (const q of exam.questions) {
-    const selected = input.answers[q.id];
-    if (typeof selected === "number" && selected === q.correctOptionIndex) {
-      earnedScore += q.marks;
-    }
+  // Server-authoritative timing. The browser timer is a convenience only; the
+  // hard stop is min(exam deadline, attempt start + duration) plus a short
+  // grace window for network latency.
+  const hardEndMs = Math.min(
+    attempt.startedAt.getTime() + exam.durationMinutes * 60 * 1000,
+    exam.deadlineAt.getTime()
+  );
+  const GRACE_MS = 60 * 1000;
+  const isLate = Date.now() > hardEndMs + GRACE_MS;
+
+  // If a submission arrives after the hard stop, ignore the answers supplied by
+  // the client and grade only what was persisted with the attempt. This stops
+  // students from extending their own time by editing the page.
+  let answers: Record<string, number>;
+  const gradedQuestions = exam.questions.map((question) => ({
+    ...question,
+    optionCount: parseStoredQuestionOptions(question.optionsJson).length,
+  }));
+  if (isLate) {
+    answers = sanitizeExamAnswers(parseStoredExamAnswers(attempt.answersJson), gradedQuestions);
+  } else {
+    answers = sanitizeExamAnswers(input.answers, gradedQuestions);
   }
-  earnedScore = Number(earnedScore.toFixed(2));
 
-  await prisma.examAttempt.update({
-    where: { id: attempt.id },
-    data: {
-      submittedAt: new Date(),
-      status: input.autoSubmitted ? "AUTO_SUBMITTED" : "SUBMITTED",
-      score: earnedScore,
-      answersJson: JSON.stringify(input.answers),
-    },
-  });
+  const earnedScore = calculateExamScore(exam.questions, answers);
 
-  // Sync score into Enrollment gradebook
-  const enrollment = await prisma.enrollment.findUnique({
-    where: { studentId_courseId: { studentId: user.id, courseId: exam.courseId } },
-  });
-
-  if (enrollment && exam.countsTowardGrade !== "NONE") {
-    const ratio = exam.totalMarks > 0 ? earnedScore / exam.totalMarks : 0;
-    const sheetScore = enrollment.sheetScore;
-    let midtermScore = enrollment.midtermScore;
-    let finalExamScore = enrollment.finalExamScore;
-
-    if (exam.countsTowardGrade === "QUIZ" || exam.countsTowardGrade === "MIDTERM") {
-      midtermScore = Number((ratio * 20).toFixed(1));
-    } else if (exam.countsTowardGrade === "FINAL") {
-      finalExamScore = Number((ratio * 60).toFixed(1));
-    }
-
-    let totalScore = enrollment.totalScore;
-    let letterGrade = enrollment.letterGrade;
-    let status = enrollment.status;
-
-    if (sheetScore !== null && midtermScore !== null && finalExamScore !== null) {
-      totalScore = Number((sheetScore + midtermScore + finalExamScore).toFixed(1));
-      const info = calculateGradeInfo(totalScore);
-      letterGrade = info.letter;
-      status = info.passed ? "COMPLETED" : "FAILED";
-    }
-
-    await prisma.enrollment.update({
-      where: { id: enrollment.id },
+  const autoSubmitted = isLate || input.autoSubmitted === true;
+  const submittedAt = new Date();
+  const finalized = await prisma.$transaction(async (tx) => {
+    const claim = await tx.examAttempt.updateMany({
+      where: { id: attempt.id, status: "IN_PROGRESS" },
       data: {
-        sheetScore,
-        midtermScore,
-        finalExamScore,
-        totalScore,
-        letterGrade,
-        status,
+        submittedAt,
+        status: autoSubmitted ? "AUTO_SUBMITTED" : "SUBMITTED",
+        score: earnedScore,
+        answersJson: JSON.stringify(answers),
       },
     });
-  }
+    if (claim.count !== 1) return false;
+    await syncExamScoreToEnrollment(tx, user.id, exam, earnedScore);
+    return true;
+  });
+  if (!finalized) return { error: "Exam has already been submitted." };
 
   revalidatePath(`/student/exams/${exam.id}`);
   revalidatePath("/student/exams");
   revalidatePath("/student/results");
+  revalidatePath("/student");
   revalidatePath("/doctor/exams");
   revalidatePath("/doctor/grading");
 
   return {
-    success: input.autoSubmitted
+    success: isLate
+      ? "The time limit expired; your last saved answers were auto-submitted and graded."
+      : autoSubmitted
       ? "Time expired! Exam auto-submitted and graded."
       : "Exam submitted and auto-graded!",
     score: earnedScore,

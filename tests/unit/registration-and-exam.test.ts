@@ -5,6 +5,8 @@ import {
   courseAdminSchema,
   createExamSchema,
   gradeSubmissionSchema,
+  submitSheetSchema,
+  updateProfileSchema,
 } from "@/lib/validation";
 
 describe("Business Rules, Registration Locks, Exams & Validation", () => {
@@ -72,5 +74,72 @@ describe("Business Rules, Registration Locks, Exams & Validation", () => {
         doctorId: "d1",
       }).success
     ).toBe(true);
+  });
+
+  it("rejects inconsistent exam answer keys and unsafe file URLs", () => {
+    const baseExam = {
+      courseId: "c1",
+      title: "Quiz 1",
+      durationMinutes: 10,
+      startAt: "2026-12-06T00:00",
+      deadlineAt: "2026-12-10T00:00",
+      countsTowardGrade: "MIDTERM" as const,
+    };
+    const mcq = {
+      type: "MCQ" as const,
+      prompt: "What is 2 + 2?",
+      options: ["3", "4"],
+      correctOptionIndex: 1,
+      marks: 2,
+    };
+
+    expect(createExamSchema.safeParse({ ...baseExam, questions: [mcq] }).success).toBe(true);
+    expect(
+      createExamSchema.safeParse({
+        ...baseExam,
+        questions: [{ ...mcq, correctOptionIndex: 5 }],
+      }).success
+    ).toBe(false);
+    expect(
+      createExamSchema.safeParse({
+        ...baseExam,
+        questions: [
+          {
+            type: "TRUE_FALSE",
+            prompt: "The sky is blue.",
+            options: ["True", "False", "Maybe"],
+            correctOptionIndex: 0,
+            marks: 1,
+          },
+        ],
+      }).success
+    ).toBe(false);
+
+    expect(
+      submitSheetSchema.safeParse({
+        materialId: "m1",
+        courseId: "c1",
+        fileName: "solution.pdf",
+        fileUrl: "https://evil.example/solution.pdf",
+        fileSize: 1024,
+      }).success
+    ).toBe(false);
+    expect(
+      submitSheetSchema.safeParse({
+        materialId: "m1",
+        courseId: "c1",
+        fileName: "solution.pdf",
+        fileUrl: "/uploads/submissions/solution.pdf",
+        fileSize: 1024,
+      }).success
+    ).toBe(true);
+
+    expect(
+      updateProfileSchema.safeParse({
+        name: "Student",
+        email: "student@example.com",
+        avatarUrl: "javascript:alert(1)",
+      }).success
+    ).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { isDemoModeEnabled } from "@/lib/demo";
 import { getRoleHomePath } from "@/lib/utils";
 import { LoginClient, type DemoAccountItem } from "@/components/auth/login-client";
 
@@ -12,13 +13,20 @@ export default async function LoginPage() {
     redirect(getRoleHomePath(existing.role));
   }
 
-  const users = await prisma.user.findMany({
-    include: {
-      studentProfile: true,
-      doctorProfile: true,
-    },
-    orderBy: [{ role: "asc" }, { academicId: "asc" }],
-  });
+  const demoEnabled = isDemoModeEnabled();
+  const users = demoEnabled
+    ? await prisma.user.findMany({
+        select: {
+          academicId: true,
+          name: true,
+          email: true,
+          role: true,
+          studentProfile: { select: { academicYear: true, currentSemester: true } },
+          doctorProfile: { select: { title: true } },
+        },
+        orderBy: [{ role: "asc" }, { academicId: "asc" }],
+      })
+    : [];
 
   const demoAccounts: DemoAccountItem[] = users.map((u) => {
     let tag = "Institute Admin";
@@ -36,5 +44,5 @@ export default async function LoginPage() {
     };
   });
 
-  return <LoginClient demoAccounts={demoAccounts} />;
+  return <LoginClient demoAccounts={demoAccounts} demoEnabled={demoEnabled} />;
 }

@@ -1,10 +1,8 @@
-import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import fs from "fs";
 import path from "path";
+import { prisma } from "../src/lib/prisma";
 import { calculateGradeInfo } from "../src/lib/gpa";
-
-const prisma = new PrismaClient();
 
 function createSamplePdfBuffer(title: string, subtitle: string, bodyLine: string): Buffer {
   const safe = (s: string) => s.replace(/[()\\]/g, "");
@@ -65,6 +63,13 @@ interface QuestionSeed {
 }
 
 async function main() {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DESTRUCTIVE_SEED !== "true") {
+    throw new Error(
+      "Refusing to run the destructive demo seed in production. " +
+        "Set ALLOW_DESTRUCTIVE_SEED=true only if you intend to erase all portal data."
+    );
+  }
+
   console.log("Seeding CHI Institute Portal database...");
   ensureUploadDirs();
 

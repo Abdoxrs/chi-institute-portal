@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { calculateGradeInfo } from "@/lib/gpa";
+import { removeUnreferencedUpload } from "@/lib/upload-files";
 import {
   announcementSchema,
   attendanceBatchSchema,
@@ -56,13 +57,19 @@ export async function deleteMaterialAction(materialId: string) {
   const user = await requireRole(["DOCTOR"]);
   const mat = await prisma.courseMaterial.findUnique({
     where: { id: materialId },
-    include: { course: true },
+    include: { course: true, _count: { select: { submissions: true } } },
   });
   if (!mat || mat.course.doctorId !== user.id) {
     return { error: "Material not found or unauthorized" };
   }
+  if (mat._count.submissions > 0) {
+    return {
+      error: "This material already has student submissions and cannot be deleted.",
+    };
+  }
 
   await prisma.courseMaterial.delete({ where: { id: materialId } });
+  await removeUnreferencedUpload(mat.fileUrl);
   revalidatePath("/doctor/courses");
   revalidatePath("/student/lectures");
   return { success: "Material deleted." };
@@ -104,6 +111,9 @@ export async function gradeSheetSubmissionAction(input: z.infer<typeof gradeSubm
   });
   if (!submission || submission.course.doctorId !== user.id) {
     return { error: "Submission not found or unauthorized" };
+  }
+  if (parsed.data.grade > submission.maxGrade) {
+    return { error: `Grade cannot exceed the maximum of ${submission.maxGrade}.` };
   }
 
   await prisma.sheetSubmission.update({
@@ -148,6 +158,7 @@ export async function gradeSheetSubmissionAction(input: z.infer<typeof gradeSubm
   revalidatePath("/doctor");
   revalidatePath("/student/lectures");
   revalidatePath("/student/results");
+  revalidatePath("/student");
   return { success: "Sheet grade and feedback saved." };
 }
 
@@ -167,7 +178,7 @@ export async function updateEnrollmentScoresAction(input: z.infer<typeof enrollm
   const { sheetScore, midtermScore, finalExamScore } = parsed.data;
   let totalScore: number | null = null;
   let letterGrade: string | null = null;
-  let status = "ENROLLED";
+  let status = enrollment.status;
 
   if (sheetScore !== null && midtermScore !== null && finalExamScore !== null) {
     totalScore = Number((sheetScore + midtermScore + finalExamScore).toFixed(1));
@@ -190,6 +201,7 @@ export async function updateEnrollmentScoresAction(input: z.infer<typeof enrollm
 
   revalidatePath("/doctor/grading");
   revalidatePath("/student/results");
+  revalidatePath("/student");
   return { success: "Coursework & final grades updated." };
 }
 
@@ -259,7 +271,9 @@ export async function deleteExamAction(examId: string) {
 
   await prisma.exam.delete({ where: { id: examId } });
   revalidatePath("/doctor/exams");
+  revalidatePath("/doctor");
   revalidatePath("/student/exams");
+  revalidatePath("/student");
   return { success: "Exam deleted." };
 }
 
@@ -275,34 +289,49 @@ export async function saveAttendanceBatchAction(input: z.infer<typeof attendance
   }
 
   const dateObj = new Date(parsed.data.date);
+  if (Number.isNaN(dateObj.getTime())) {
+    return { error: "Invalid attendance date." };
+  }
   dateObj.setHours(0, 0, 0, 0);
 
-  for (const rec of parsed.data.records) {
-    await prisma.attendanceRecord.upsert({
-      where: {
-        courseId_studentId_date: {
+  const studentIds = [...new Set(parsed.data.records.map((rec) => rec.studentId))];
+  const enrolled = await prisma.enrollment.findMany({
+    where: { courseId: parsed.data.courseId, studentId: { in: studentIds } },
+    select: { studentId: true },
+  });
+  if (enrolled.length !== studentIds.length) {
+    return { error: "One or more selected students are not enrolled in this course." };
+  }
+
+  await prisma.$transaction(
+    parsed.data.records.map((rec) =>
+      prisma.attendanceRecord.upsert({
+        where: {
+          courseId_studentId_date: {
+            courseId: parsed.data.courseId,
+            studentId: rec.studentId,
+            date: dateObj,
+          },
+        },
+        update: {
+          status: rec.status,
+          notes: rec.notes || null,
+          recordedById: user.id,
+        },
+        create: {
           courseId: parsed.data.courseId,
           studentId: rec.studentId,
           date: dateObj,
+          status: rec.status,
+          notes: rec.notes || null,
+          recordedById: user.id,
         },
-      },
-      update: {
-        status: rec.status,
-        notes: rec.notes || null,
-        recordedById: user.id,
-      },
-      create: {
-        courseId: parsed.data.courseId,
-        studentId: rec.studentId,
-        date: dateObj,
-        status: rec.status,
-        notes: rec.notes || null,
-        recordedById: user.id,
-      },
-    });
-  }
+      })
+    )
+  );
 
   revalidatePath("/doctor/attendance");
+  revalidatePath("/doctor");
   revalidatePath("/student");
   return { success: "Attendance saved successfully." };
 }

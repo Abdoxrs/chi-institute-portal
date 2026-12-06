@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/auth";
+import { requireStudentProfile } from "@/lib/auth";
 import { getTermLabel } from "@/lib/gpa";
 import {
   RegistrationClient,
@@ -9,8 +9,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function StudentRegistrationPage() {
-  const user = await requireRole(["STUDENT"]);
-  const profile = user.studentProfile!;
+  const { user, profile } = await requireStudentProfile();
 
   const [termCourses, enrollments, lock] = await Promise.all([
     prisma.course.findMany({

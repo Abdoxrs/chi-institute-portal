@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/auth";
+import { requireStudentProfile } from "@/lib/auth";
 import {
   LecturesClient,
   type StudentCourseMaterials,
@@ -8,8 +8,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function StudentLecturesPage() {
-  const user = await requireRole(["STUDENT"]);
-  const profile = user.studentProfile!;
+  const { user, profile } = await requireStudentProfile();
 
   const enrollments = await prisma.enrollment.findMany({
     where: {

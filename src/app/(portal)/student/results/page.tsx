@@ -1,13 +1,12 @@
 import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/auth";
+import { requireStudentProfile } from "@/lib/auth";
 import { computeGpa, getTermLabel } from "@/lib/gpa";
 import { ResultsClient, type TermResultGroup } from "@/components/student/results-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function StudentResultsPage() {
-  const user = await requireRole(["STUDENT"]);
-  const profile = user.studentProfile!;
+  const { user, profile } = await requireStudentProfile();
 
   const enrollments = await prisma.enrollment.findMany({
     where: { studentId: user.id },

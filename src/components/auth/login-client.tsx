@@ -16,7 +16,13 @@ export interface DemoAccountItem {
   tag: string;
 }
 
-export function LoginClient({ demoAccounts }: { demoAccounts: DemoAccountItem[] }) {
+export function LoginClient({
+  demoAccounts,
+  demoEnabled = false,
+}: {
+  demoAccounts: DemoAccountItem[];
+  demoEnabled?: boolean;
+}) {
   const router = useRouter();
   const [identifier, setIdentifier] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -99,7 +105,9 @@ export function LoginClient({ demoAccounts }: { demoAccounts: DemoAccountItem[] 
                 <Shield className="w-4 h-4 text-emerald-400" />
                 <span>Role-Based Access (Student • Doctor • Admin)</span>
               </div>
-              <p>Default demo password: <code className="text-slate-200 font-mono">Chi@2026</code></p>
+              {demoEnabled && (
+                <p>Default demo password: <code className="text-slate-200 font-mono">Chi@2026</code></p>
+              )}
             </div>
           </div>
 
@@ -157,12 +165,15 @@ export function LoginClient({ demoAccounts }: { demoAccounts: DemoAccountItem[] 
                 <KeyRound className="w-3.5 h-3.5" />
                 Forgot Password?
               </Link>
-              <span className="text-xs text-slate-400">14 Scoped Demo Accounts</span>
+              {demoEnabled && (
+                <span className="text-xs text-slate-400">14 Scoped Demo Accounts</span>
+              )}
             </div>
           </div>
         </div>
 
         {/* Quick Demo Login Helper Card */}
+        {demoEnabled && (
         <div className="lg:col-span-5 bg-white rounded-2xl shadow-xl border border-slate-200 p-6 flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2">
@@ -232,6 +243,7 @@ export function LoginClient({ demoAccounts }: { demoAccounts: DemoAccountItem[] 
             ))}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

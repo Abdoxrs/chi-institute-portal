@@ -59,10 +59,8 @@ export function DoctorExamsClient({
   const [durationMinutes, setDurationMinutes] = React.useState(20);
   const [countsTowardGrade, setCountsTowardGrade] = React.useState<"QUIZ" | "MIDTERM" | "FINAL" | "NONE">("MIDTERM");
 
-  const defaultStart = new Date(Date.now() - 5 * 60000).toISOString().slice(0, 16);
-  const defaultDeadline = new Date(Date.now() + 7 * 24 * 60 * 60000).toISOString().slice(0, 16);
-  const [startAt, setStartAt] = React.useState(defaultStart);
-  const [deadlineAt, setDeadlineAt] = React.useState(defaultDeadline);
+  const [startAt, setStartAt] = React.useState("");
+  const [deadlineAt, setDeadlineAt] = React.useState("");
 
   const [questions, setQuestions] = React.useState<QuestionDraft[]>([
     {
@@ -93,6 +91,13 @@ export function DoctorExamsClient({
             marks: 5,
           },
     ]);
+  }
+
+  function openBuilder() {
+    const now = Date.now();
+    setStartAt(new Date(now - 5 * 60000).toISOString().slice(0, 16));
+    setDeadlineAt(new Date(now + 7 * 24 * 60 * 60000).toISOString().slice(0, 16));
+    setBuilderOpen(true);
   }
 
   async function handleCreateExam(e: React.FormEvent) {
@@ -138,7 +143,7 @@ export function DoctorExamsClient({
             Create timed MCQ & True/False exams with strict deadlines and instant gradebook sync
           </p>
         </div>
-        <Button variant="secondary" onClick={() => setBuilderOpen(true)}>
+        <Button variant="secondary" onClick={openBuilder}>
           <Plus className="w-4 h-4" />
           Create Online Exam
         </Button>

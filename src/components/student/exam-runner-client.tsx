@@ -8,7 +8,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { startExamAttemptAction, submitExamAttemptAction } from "@/actions/student.actions";
+import {
+  saveExamProgressAction,
+  startExamAttemptAction,
+  submitExamAttemptAction,
+} from "@/actions/student.actions";
 
 export interface ExamQuestionClient {
   id: string;
@@ -23,6 +27,7 @@ export function ExamRunnerClient({
   exam,
   attempt,
   questions,
+  initialNowMs,
 }: {
   exam: {
     id: string;
@@ -43,6 +48,7 @@ export function ExamRunnerClient({
     answers: Record<string, number>;
   } | null;
   questions: ExamQuestionClient[];
+  initialNowMs: number;
 }) {
   const router = useRouter();
   const [answers, setAnswers] = React.useState<Record<string, number>>(attempt?.answers ?? {});
@@ -52,23 +58,36 @@ export function ExamRunnerClient({
   const isCompleted = attempt && attempt.status !== "IN_PROGRESS";
 
   // Compute remaining seconds based on startedAt + durationMinutes vs deadlineAt
-  const getInitialSeconds = React.useCallback(() => {
+  const getRemainingSeconds = React.useCallback((nowMs: number) => {
     if (!attempt || isCompleted) return 0;
     const startedMs = new Date(attempt.startedAt).getTime();
     const durationEndMs = startedMs + exam.durationMinutes * 60 * 1000;
     const deadlineMs = new Date(exam.deadlineAt).getTime();
     const targetEnd = Math.min(durationEndMs, deadlineMs);
-    return Math.max(0, Math.floor((targetEnd - Date.now()) / 1000));
+    return Math.max(0, Math.floor((targetEnd - nowMs) / 1000));
   }, [attempt, isCompleted, exam.durationMinutes, exam.deadlineAt]);
 
-  const [secondsLeft, setSecondsLeft] = React.useState<number>(getInitialSeconds);
+  const [secondsLeft, setSecondsLeft] = React.useState<number>(() =>
+    getRemainingSeconds(initialNowMs)
+  );
   const answersRef = React.useRef(answers);
-  answersRef.current = answers;
+  const progressTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
 
   const handleSubmit = React.useCallback(
     async (autoSubmitted = false) => {
       if (submitting) return;
       setSubmitting(true);
+      if (progressTimerRef.current) {
+        clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      if (attempt && !isCompleted) {
+        await saveExamProgressAction({ examId: exam.id, answers: answersRef.current });
+      }
       const res = await submitExamAttemptAction({
         examId: exam.id,
         answers: answersRef.current,
@@ -82,12 +101,28 @@ export function ExamRunnerClient({
         router.refresh();
       }
     },
-    [exam.id, router, submitting]
+    [attempt, exam.id, isCompleted, router, submitting]
   );
 
   React.useEffect(() => {
     if (!attempt || isCompleted) return;
-    setSecondsLeft(getInitialSeconds());
+    progressTimerRef.current = setTimeout(() => {
+      progressTimerRef.current = null;
+      void saveExamProgressAction({ examId: exam.id, answers }).then((result) => {
+        if (result.error) toast.error(result.error);
+      });
+    }, 500);
+
+    return () => {
+      if (progressTimerRef.current) {
+        clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+    };
+  }, [answers, attempt, exam.id, isCompleted]);
+
+  React.useEffect(() => {
+    if (!attempt || isCompleted) return;
 
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
@@ -101,7 +136,7 @@ export function ExamRunnerClient({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [attempt, isCompleted, getInitialSeconds, handleSubmit]);
+  }, [attempt, isCompleted, handleSubmit]);
 
   async function handleStart() {
     setStarting(true);
@@ -240,9 +275,10 @@ export function ExamRunnerClient({
                             name={`q_${q.id}`}
                             disabled={Boolean(isCompleted)}
                             checked={isPicked}
-                            onChange={() =>
-                              setAnswers((prev) => ({ ...prev, [q.id]: oIdx }))
-                            }
+                            onChange={() => {
+                              const next = { ...answersRef.current, [q.id]: oIdx };
+                              setAnswers(next);
+                            }}
                             className="accent-indigo-600"
                           />
                           <span>{opt}</span>
