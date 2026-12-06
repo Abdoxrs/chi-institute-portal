@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isDemoModeEnabled } from "@/lib/demo";
+import { DEMO_ACADEMIC_IDS, isDemoAccountPickerEnabled, isDemoModeEnabled } from "@/lib/demo";
 import { getRoleHomePath } from "@/lib/utils";
 import { LoginClient, type DemoAccountItem } from "@/components/auth/login-client";
 
@@ -14,8 +14,10 @@ export default async function LoginPage() {
   }
 
   const demoEnabled = isDemoModeEnabled();
-  const users = demoEnabled
+  const demoAccountsVisible = demoEnabled || isDemoAccountPickerEnabled();
+  const users = demoAccountsVisible
     ? await prisma.user.findMany({
+        where: { academicId: { in: [...DEMO_ACADEMIC_IDS] } },
         select: {
           academicId: true,
           name: true,
@@ -44,5 +46,5 @@ export default async function LoginPage() {
     };
   });
 
-  return <LoginClient demoAccounts={demoAccounts} demoEnabled={demoEnabled} />;
+  return <LoginClient demoAccounts={demoAccounts} demoAccountsVisible={demoAccountsVisible} />;
 }

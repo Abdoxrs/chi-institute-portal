@@ -149,6 +149,8 @@ server-only Supabase credentials; do not point it at the production bucket.
    - `AUTH_SECRET` — unique random secret of at least 32 characters.
    - `APP_URL` — the deployed HTTPS origin.
    - `ENABLE_DEMO_LOGIN` — `false` for public deployment.
+   - `ENABLE_DEMO_ACCOUNT_PICKER` — `true` to show the seeded demo accounts
+     beside the login form without enabling passwordless demo login.
    - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
      and `SMTP_FROM` — configure if password-reset email is enabled.
    - `CRON_SECRET` — optional secret for the scheduled exam-finalization route.
@@ -170,6 +172,10 @@ Set a unique, random `AUTH_SECRET` (at least 32 characters), the public
 resets. Reset links are sent by email and only their hashes are stored. Demo
 login is disabled in production unless `ENABLE_DEMO_LOGIN=true` is deliberately
 set for a hosted evaluation. Never enable it for a public deployment.
+For a hosted evaluation, `ENABLE_DEMO_ACCOUNT_PICKER=true` displays only the
+seeded demo accounts beside the login form and fills the regular ID/password
+fields; sign-in still uses normal password verification. Leave this setting
+false for public deployments, and keep `ENABLE_DEMO_LOGIN=false`.
 
 Uploaded documents are served through authenticated, resource-checked routes.
 Uploads are limited to 15 MB and checked against allowed file extensions,

@@ -20,10 +20,10 @@ export interface DemoAccountItem {
 
 export function LoginClient({
   demoAccounts,
-  demoEnabled = false,
+  demoAccountsVisible = false,
 }: {
   demoAccounts: DemoAccountItem[];
-  demoEnabled?: boolean;
+  demoAccountsVisible?: boolean;
 }) {
   const router = useRouter();
   const [identifier, setIdentifier] = React.useState("");
@@ -91,7 +91,7 @@ export function LoginClient({
                 <Shield className="w-4 h-4 text-emerald-400" />
                 <span>Role-Based Access (Student • Doctor • Admin)</span>
               </div>
-              {demoEnabled && (
+              {demoAccountsVisible && (
                 <p>Default demo password: <code className="text-slate-200 font-mono">{DEMO_PASSWORD}</code></p>
               )}
             </div>
@@ -157,7 +157,7 @@ export function LoginClient({
                 <KeyRound className="w-3.5 h-3.5" />
                 Forgot Password?
               </Link>
-              {demoEnabled && (
+              {demoAccountsVisible && (
                 <span className="text-xs text-slate-400">
                   {demoAccounts.length} Scoped Demo Accounts
                 </span>
@@ -167,7 +167,7 @@ export function LoginClient({
         </div>
 
         {/* Quick Demo Login Helper Card */}
-        {demoEnabled && (
+        {demoAccountsVisible && (
         <div className="lg:col-span-5 bg-white rounded-2xl shadow-xl border border-slate-200 p-6 flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2">
@@ -199,6 +199,11 @@ export function LoginClient({
           </div>
 
           <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+            {filteredDemos.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500">
+                No seeded demo accounts found.
+              </p>
+            )}
             {filteredDemos.map((acc) => (
               <button
                 key={acc.academicId}
