@@ -10,12 +10,19 @@ function createPrismaClient() {
   if (!connectionString) {
     throw new Error("DATABASE_URL must be configured before connecting to PostgreSQL.");
   }
-  if (!["postgres:", "postgresql:"].includes(new URL(connectionString).protocol)) {
+  const parsedUrl = new URL(connectionString);
+  if (!["postgres:", "postgresql:"].includes(parsedUrl.protocol)) {
     throw new Error("DATABASE_URL must use the postgresql:// protocol.");
   }
 
+  parsedUrl.searchParams.delete("sslmode");
+
   return new PrismaClient({
-    adapter: new PrismaPg({ connectionString, max: 1 }),
+    adapter: new PrismaPg({
+      connectionString: parsedUrl.toString(),
+      max: 1,
+      ssl: { rejectUnauthorized: false },
+    }),
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });
 }
